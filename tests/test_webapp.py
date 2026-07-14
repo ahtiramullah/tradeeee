@@ -88,7 +88,7 @@ def test_login_wrong_password_shows_error(client):
     client.post("/signup", data={"email": "w@example.com", "password": "password123"})
     client.post("/logout")
     r = client.post("/login", data={"email": "w@example.com", "password": "nope-nope"})
-    assert r.status_code == 200 and "ghalat" in r.text
+    assert r.status_code == 200 and "Incorrect email or password" in r.text
 
 
 def test_duplicate_signup_shows_error(client):

@@ -12,9 +12,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   const progress = document.getElementById("progress");
 
   const hints = [
-    "klines / news auto-fetch ho rahe hain…",
-    "structure aur indicators ban rahe hain…",
-    "analyst chal raha hai (LLM) — thoda waqt lag sakta hai…",
+    "auto-fetching klines / news…",
+    "building structure and indicators…",
+    "analyst is running (LLM) — this may take a moment…",
   ];
   let hi = 0;
   const ticker = setInterval(() => {
@@ -110,27 +110,34 @@ function guideHtml(d) {
   if (!guide.length) {
     return d.levels_story && d.levels_story.length
       ? `<ul class="story">${d.levels_story.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`
-      : '<div class="faint">koi levels nahi mile.</div>';
+      : '<div class="faint">no levels found.</div>';
   }
-  const macro = guide.filter((g) => g.scope === "macro");
-  const local = guide.filter((g) => g.scope !== "macro" && (g.kind === "support" || g.kind === "resistance"));
-  const other = guide.filter((g) => g.scope !== "macro" && g.kind !== "support" && g.kind !== "resistance");
+  // Support/resistance is already capped server-side to the top 3 most
+  // relevant levels (quant_engine/structure/story.py::chart_guide) — shown
+  // as name/price/status only, no touch count or marketing clause.
+  const levels = guide.filter((g) => g.kind === "support" || g.kind === "resistance");
+  const other = guide.filter((g) => g.kind !== "support" && g.kind !== "resistance");
 
-  const row = (g) => `
+  const levelRow = (g) => `
     <li class="level-row ${g.scope === "macro" ? "macro" : ""}">
       <span class="swatch ${g.scope === "macro" ? "thick" : ""}" style="background:${g.color}"></span>
+      <span class="lbl" title="${esc(g.text)}">${esc(g.title)}</span>
+      ${g.status ? `<span class="status-pill">${esc(g.status)}</span>` : ""}
+    </li>`;
+  const otherRow = (g) => `
+    <li class="level-row">
+      <span class="swatch" style="background:${g.color}"></span>
       <span class="lbl" title="${esc(g.text)}">${esc(g.title)}</span>
       <span class="short">${esc(g.short || "")}</span>
       ${g.status ? `<span class="status-pill">${esc(g.status)}</span>` : ""}
     </li>`;
-  const group = (title, items) => items.length
+  const group = (title, items, rowFn) => items.length
     ? `<div class="level-group"><div class="level-group-title">${title}</div>
-        <ul class="level-rows">${items.map(row).join("")}</ul></div>` : "";
+        <ul class="level-rows">${items.map(rowFn).join("")}</ul></div>` : "";
 
   return (d.guide_legend ? `<div class="legend-line">${esc(d.guide_legend)}</div>` : "") +
-    group("Major levels (all-time)", macro) +
-    group("Recent levels", local) +
-    group("Trend &amp; momentum", other);
+    group("Key levels", levels, levelRow) +
+    group("Trend &amp; momentum", other, otherRow);
 }
 
 function pulseHtml(d) {
@@ -172,8 +179,8 @@ function analystCard(d) {
   const a = d.advisory;
   if (!a) {
     const err = d.advisory_error
-      ? `<div class="faint">LLM analyst unavailable (${esc(d.advisory_error.slice(0, 140))}…) — engine ke levels upar hi bharosemand hain.</div>`
-      : `<div class="faint">analyst read abhi nahi bana.</div>`;
+      ? `<div class="faint">LLM analyst unavailable (${esc(d.advisory_error.slice(0, 140))}…) — the engine levels above are still reliable.</div>`
+      : `<div class="faint">analyst read not available yet.</div>`;
     return `<div class="card"><h2><span class="dot"></span>Analyst read</h2>${err}</div>`;
   }
   const plan = a.bias !== "NEUTRAL" ? `
@@ -201,16 +208,16 @@ function fmt(x) {
 }
 
 function newsHtml(d) {
-  const items = (d.advisory && d.advisory.news && d.advisory.news.length)
-    ? d.advisory.news.map((n) => ({
-        headline: n.headline, url: n.url, sentiment: n.sentiment,
-        published: n.published, impact: n.impact,
-      }))
-    : d.kb_news.slice(0, 5).map((n) => ({
+  // d.news is server-ranked (most relevant first) and Gemini-summarized —
+  // see quant_engine/advisor/news_digest.py. Falls back to kb_news if the
+  // unified field is ever missing (older cached bundle shape).
+  const items = (d.news && d.news.length)
+    ? d.news
+    : (d.kb_news || []).slice(0, 5).map((n) => ({
         headline: n.text.slice(0, 120) + "…", url: n.url,
         sentiment: "neutral", published: n.published_at, source: n.source,
       }));
-  if (!items.length) return '<div class="faint">koi news nahi mili</div>';
+  if (!items.length) return '<div class="faint">no news found</div>';
   const lis = items.map((n) => {
     const sent = (n.sentiment || "neutral").toLowerCase();
     const domain = n.url ? new URL(n.url).hostname.replace("www.", "") : (n.source || "");
@@ -226,7 +233,7 @@ function newsHtml(d) {
     </li>`;
   });
   const advErr = d.advisory_error
-    ? `<div class="faint" style="margin-top:10px">LLM analyst unavailable — knowledge-base news dikha rahe hain.</div>` : "";
+    ? `<div class="faint" style="margin-top:10px">LLM analyst unavailable — showing knowledge-base news instead.</div>` : "";
   return `<ul class="news-compact">${lis.join("")}</ul>${advErr}`;
 }
 

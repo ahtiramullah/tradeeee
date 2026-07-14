@@ -22,7 +22,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   live.switchTo(symbol, timeframe).catch((e) => {
     console.error("chart:", e);
     document.getElementById("lines-guide").innerHTML =
-      `<div class="faint">chart load nahi hua: ${escapeHtml(String(e.message || e))}</div>`;
+      `<div class="faint">chart failed to load: ${escapeHtml(String(e.message || e))}</div>`;
   });
   bindTimeframeSwitch(document.getElementById("tf-switch"), live);
 
@@ -47,8 +47,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (window.DASH.engineVerdict && heroEl) {
     heroEl.insertAdjacentHTML("beforeend",
       '<div id="hero-upgrading" class="faint" style="margin-top:10px">' +
-      '<span class="spinner"></span>LLM analyst ka gehra jaiza aa raha hai ' +
-      '(news + web search)… engine ka verdict upar already final hai.</div>');
+      '<span class="spinner"></span>LLM analyst is running a deep review ' +
+      '(news + web search)… the engine verdict above is already final.</div>');
   }
 
   try {
@@ -60,7 +60,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (d.market_context) renderMarketPulse(document.getElementById("market-pulse"), d.market_context);
   } catch (e) {
     const up = document.getElementById("hero-upgrading");
-    if (up) up.innerHTML = "LLM analyst abhi unavailable — engine ka verdict hi final hai.";
+    if (up) up.innerHTML = "LLM analyst is currently unavailable — the engine verdict is final.";
     newsEl.innerHTML =
       `<div class="faint">news unavailable: ${escapeHtml(String(e.message || e))}</div>`;
   }
@@ -72,13 +72,13 @@ const ACTION_META = { BUY: "▲", SELL: "▼", WAIT: "■" };
 function renderHero(el, v, model, cached) {
   if (!v) {
     el.className = "hero-verdict wait";
-    el.innerHTML = '<div class="faint">is coin ke liye abhi verdict nahi ban saka (data kam hai).</div>';
+    el.innerHTML = '<div class="faint">no verdict could be built for this coin yet (not enough data).</div>';
     return;
   }
   const cls = (v.action || "WAIT").toLowerCase();
   el.className = `hero-verdict ${cls}`;
   const dq = v.data_quality === "ok" ? "" :
-    ' <span class="risk">[data purana/adhoora — ehtiyat]</span>';
+    ' <span class="risk">[data stale/incomplete — use caution]</span>';
   const plan = (v.action !== "WAIT" && v.entry != null) ? `
     <div class="hero-plan">
       <div class="hero-chip"><div class="label">Entry</div><div class="value">${fmt(v.entry)}</div></div>
@@ -141,40 +141,49 @@ function pulseRow(label, valueHtml, subHtml) {
 }
 
 // ---- compact levels & signals (Phase G5 — kills the repeated-paragraph bug) --
+// Support/resistance is already capped server-side to the top 3 most
+// relevant levels (quant_engine/structure/story.py::chart_guide) — this just
+// renders whatever it's given, showing only name/price/status per level
+// (no touch count, no marketing clause) per the compact-card request.
 function renderGuide(el, guide, legend) {
   if (!guide || !guide.length) {
-    el.innerHTML = '<div class="faint">koi levels nahi mile.</div>';
+    el.innerHTML = '<div class="faint">no levels found.</div>';
     return;
   }
-  const macro = guide.filter((g) => g.scope === "macro");
-  const local = guide.filter((g) => g.scope !== "macro" && (g.kind === "support" || g.kind === "resistance"));
-  const other = guide.filter((g) => g.scope !== "macro" && g.kind !== "support" && g.kind !== "resistance");
+  const levels = guide.filter((g) => g.kind === "support" || g.kind === "resistance");
+  const other = guide.filter((g) => g.kind !== "support" && g.kind !== "resistance");
 
-  const row = (g) => `
+  const levelRow = (g) => `
     <li class="level-row ${g.scope === "macro" ? "macro" : ""}">
       <span class="swatch ${g.scope === "macro" ? "thick" : ""}" style="background:${g.color}"></span>
+      <span class="lbl" title="${escapeAttr(g.text)}">${escapeHtml(g.title)}</span>
+      ${g.status ? `<span class="status-pill">${escapeHtml(g.status)}</span>` : ""}
+    </li>`;
+
+  const otherRow = (g) => `
+    <li class="level-row">
+      <span class="swatch" style="background:${g.color}"></span>
       <span class="lbl" title="${escapeAttr(g.text)}">${escapeHtml(g.title)}</span>
       <span class="short">${escapeHtml(g.short || "")}</span>
       ${g.status ? `<span class="status-pill">${escapeHtml(g.status)}</span>` : ""}
     </li>`;
 
-  const group = (title, items) => items.length
+  const group = (title, items, rowFn) => items.length
     ? `<div class="level-group"><div class="level-group-title">${title}</div>
-        <ul class="level-rows">${items.map(row).join("")}</ul></div>` : "";
+        <ul class="level-rows">${items.map(rowFn).join("")}</ul></div>` : "";
 
   el.innerHTML =
     (legend ? `<div class="legend-line">${escapeHtml(legend)}</div>` : "") +
-    group("Major levels (all-time)", macro) +
-    group("Recent levels", local) +
-    group("Trend &amp; momentum", other);
+    group("Key levels", levels, levelRow) +
+    group("Trend &amp; momentum", other, otherRow);
 }
 
 // ---- news -------------------------------------------------------------------
 function renderNews(el, d) {
   const items = d.news || [];
   if (!items.length) {
-    el.innerHTML = '<div class="faint">koi taaza news nahi mili — ' +
-      '<code>python scripts/ingest_news.py</code> chala kar dobara dekhein.</div>';
+    el.innerHTML = '<div class="faint">no recent news found — ' +
+      'run <code>python scripts/ingest_news.py</code> and check again.</div>';
     return;
   }
   const lis = items.map((n) => {

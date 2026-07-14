@@ -29,6 +29,7 @@ from common.alerts import AlertStore
 
 from .. import load_config
 from ..advisor.analyst import build_advisory
+from ..advisor.news_digest import simplify_and_rank_news
 from ..data.exchanges import list_symbols
 from ..data.store import Store
 from ..health.logger import get_logger, setup_logging
@@ -116,7 +117,7 @@ def create_app(config: Optional[dict[str, Any]] = None) -> FastAPI:
         u = users.verify_user(email, password)
         if u is None:
             return render(request, "login.html", user=None,
-                          error="Email ya password ghalat hai.", email=email)
+                          error="Incorrect email or password.", email=email)
         request.session["user"] = u
         return RedirectResponse("/app", status_code=303)
 
@@ -269,7 +270,7 @@ def create_app(config: Optional[dict[str, Any]] = None) -> FastAPI:
             snap, dq = latest_snapshot(store, symbol, "1h", config)
         except Exception as exc:  # noqa: BLE001
             log.warning("dashboard snapshot unavailable: {}", exc)
-            return {"news": kb_items, "verdict": None,
+            return {"news": simplify_and_rank_news(kb_items, config), "verdict": None,
                     "model": "knowledge-base (no data)"}
 
         mkt_ctx = gather_market_context(symbol, config)
@@ -297,13 +298,14 @@ def create_app(config: Optional[dict[str, Any]] = None) -> FastAPI:
                  "published": n.published, "impact": n.impact}
                 for n in report.news
             ] or kb_items
+            news = simplify_and_rank_news(news, config)
             return {"news": news, "verdict": _verdict_of(report), "model": report.model,
                     "market_context": market_context_payload, "whale_activity": whale_ctx}
         except Exception as exc:  # noqa: BLE001
             # LLM unavailable — deterministic engine verdict still stands.
             log.warning("dashboard news LLM unavailable: {}", exc)
             report = build_advisory(snap, dq, config, dry_run=True)
-            return {"news": kb_items, "verdict": _verdict_of(report),
+            return {"news": simplify_and_rank_news(kb_items, config), "verdict": _verdict_of(report),
                     "model": "engine-only (LLM unavailable)",
                     "market_context": market_context_payload, "whale_activity": whale_ctx}
 

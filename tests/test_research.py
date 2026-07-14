@@ -116,7 +116,9 @@ def test_chart_guide_entries(config, ohlcv_ranging):
     assert kinds & {"support", "resistance"}
     assert "ema" in kinds and "volume" in kinds
     n_zone_entries = sum(1 for g in guide if g["kind"] in ("support", "resistance"))
-    assert n_zone_entries == len(ctx.zones)
+    # capped to the top 3 most relevant to price, never more (see the
+    # dedicated ranking tests below), even if more zones exist.
+    assert 0 < n_zone_entries <= 3
     for g in guide:
         assert g["title"] and g["text"] and g["color"]
         # G4: a short one-clause headline for the compact row (not the full
@@ -125,17 +127,88 @@ def test_chart_guide_entries(config, ohlcv_ranging):
         assert g["scope"] in ("local", "macro")
 
 
-def test_chart_guide_labels_macro_zones_distinctly(config, ohlcv_ranging):
-    from quant_engine.structure.story import GUIDE_LEGEND, chart_guide
-    from quant_engine.structure.levels import Zone
+def test_zone_guide_entry_labels_macro_zones_distinctly(config, ohlcv_ranging):
+    from quant_engine.structure.story import GUIDE_LEGEND, _zone_guide_entry
     ind, ctx, _ = _prepared(ohlcv_ranging, config)
-    macro = [Zone(center=float(ind["close"].iloc[-1]) * 1.5, low=0, high=0, touches=42, kind="")]
-    guide = chart_guide(ind, ctx, config, macro_zones=macro)
-    macro_entries = [g for g in guide if g["scope"] == "macro"]
-    assert len(macro_entries) == 1
-    assert "all-time" in macro_entries[0]["title"]
-    assert "42 touches" in macro_entries[0]["title"]
+    price = float(ind["close"].iloc[-1])
+    closes = [float(c) for c in ind["close"].iloc[-30:]]
+    zone = Zone(center=price * 0.9, low=price * 0.89, high=price * 0.91, touches=42, kind="")
+    entry = _zone_guide_entry(zone, price, closes, "macro")
+    assert entry["scope"] == "macro"
+    assert "Major" in entry["title"]
+    # G6 simplification: name + price only, no touch count in the visible title.
+    assert "touches" not in entry["title"]
     assert GUIDE_LEGEND  # exported so the UI can print it once, not per row
+
+
+def _empty_ctx():
+    """A StructureContext with no zones of its own, so a test's synthetic
+    ``macro_zones`` are the only candidates competing in the ranking —
+    isolated from whatever real zones the fixture data happens to produce."""
+    from quant_engine.scoring.confluence import StructureContext
+    return StructureContext(support=None, resistance=None, position_in_range=None,
+                            pattern=None, zones=[])
+
+
+def _force_all_holding(monkeypatch):
+    """Ranking tests care about distance/touches ordering, not real close-vs-
+    zone interaction — force every zone to read as HOLDING (non-broken) so
+    the ranking math is the only thing under test."""
+    import quant_engine.structure.story as story_mod
+    monkeypatch.setattr(story_mod, "zone_status", lambda closes, zone: story_mod.HOLDING)
+
+
+def test_chart_guide_returns_top_3_closest_levels(config, ohlcv_ranging, monkeypatch):
+    """From all support/resistance candidates, only the 3 closest-to-price
+    survive — the rest are dropped so the card doesn't repeat a wall of rows."""
+    from quant_engine.structure.story import chart_guide
+    _force_all_holding(monkeypatch)
+    ind, _, _ = _prepared(ohlcv_ranging, config)
+    price = float(ind["close"].iloc[-1])
+    zones = [
+        Zone(center=price * 1.001, low=price, high=price * 1.002, touches=5, kind=""),   # closest
+        Zone(center=price * 1.01, low=price, high=price * 1.02, touches=5, kind=""),
+        Zone(center=price * 0.99, low=price * 0.98, high=price, touches=5, kind=""),
+        Zone(center=price * 1.5, low=price * 1.4, high=price * 1.6, touches=99, kind=""),  # far — excluded
+        Zone(center=price * 0.5, low=price * 0.4, high=price * 0.6, touches=99, kind=""),  # far — excluded
+    ]
+    guide = chart_guide(ind, _empty_ctx(), config, macro_zones=zones)
+    zone_entries = [g for g in guide if g["kind"] in ("support", "resistance")]
+    assert len(zone_entries) == 3
+    from quant_engine.structure.story import _fmt
+    shown_prices = {e["title"].split()[-1] for e in zone_entries}
+    assert shown_prices == {_fmt(z.center) for z in zones[:3]}
+    assert _fmt(zones[3].center) not in shown_prices
+    assert _fmt(zones[4].center) not in shown_prices
+
+
+def test_chart_guide_excludes_broken_levels(config, ohlcv_ranging, monkeypatch):
+    import quant_engine.structure.story as story_mod
+    ind, _, _ = _prepared(ohlcv_ranging, config)
+    price = float(ind["close"].iloc[-1])
+    # A zone right next to price — would win on proximity alone if it weren't broken.
+    broken_zone = Zone(center=price * 1.001, low=price, high=price * 1.002, touches=50, kind="")
+    monkeypatch.setattr(story_mod, "zone_status",
+                        lambda closes, zone: story_mod.BROKEN_DOWN)
+    guide = story_mod.chart_guide(ind, _empty_ctx(), config, macro_zones=[broken_zone])
+    zone_entries = [g for g in guide if g["kind"] in ("support", "resistance")]
+    assert zone_entries == []  # broken -> never shown, no matter how close/well-touched
+
+
+def test_chart_guide_prefers_more_touches_on_distance_ties(config, ohlcv_ranging, monkeypatch):
+    from quant_engine.structure.story import chart_guide
+    _force_all_holding(monkeypatch)
+    ind, _, _ = _prepared(ohlcv_ranging, config)
+    price = float(ind["close"].iloc[-1])
+    # Two zones equidistant from price; the one with more touches should win
+    # the tie and appear first.
+    near_low_touch = Zone(center=price * 1.02, low=price * 1.01, high=price * 1.03, touches=2, kind="")
+    near_high_touch = Zone(center=price * 0.98, low=price * 0.97, high=price * 0.99, touches=20, kind="")
+    guide = chart_guide(ind, _empty_ctx(), config, macro_zones=[near_low_touch, near_high_touch])
+    zone_entries = [g for g in guide if g["kind"] in ("support", "resistance")]
+    assert len(zone_entries) == 2
+    from quant_engine.structure.story import _fmt
+    assert _fmt(near_high_touch.center) in zone_entries[0]["title"]
 
 
 def test_chart_guide_includes_trendlines(config, ohlcv_trending_up):

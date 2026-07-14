@@ -94,41 +94,41 @@ def levels_story(
 
 # ---------------------------------------------------------------------------
 # Chart lines guide — one entry per line drawn on the chart, in plain language
-# (Roman Urdu, matching the product UI) so the user knows exactly what each
-# line is saying right now. Deterministic; no LLM.
+# so the user knows exactly what each line is saying right now. Deterministic;
+# no LLM.
 # ---------------------------------------------------------------------------
-_SUPPORT_STATUS_UR = {
-    HOLDING: "HOLDING — price ke neeche farsh; yahan tak girre to rukne ki umeed",
-    TESTING: "TESTING — price ABHI isi zone mein hai, faisla ho raha hai (rukega ya tootega)",
-    RETESTED_HELD: "HELD — haal mein test ho kar ruk gaya, level mazboot sabit hua",
-    BROKEN_DOWN: "BROKEN ↓ — yeh support TOOT chuka hai; kamzori ka signal, ab yeh resistance ban sakta hai",
-    BROKEN_UP: "RECLAIMED ↑ — price is ke upar wapas aa gaya; level dobara support ban raha hai",
+_SUPPORT_STATUS_TEXT = {
+    HOLDING: "HOLDING — a floor beneath price; a dip down to here is expected to bounce",
+    TESTING: "TESTING — price is IN this zone right now, still deciding (bounce or break)",
+    RETESTED_HELD: "HELD — recently retested and held, proving the level's strength",
+    BROKEN_DOWN: "BROKEN ↓ — this support has BROKEN; a sign of weakness, may now flip into resistance",
+    BROKEN_UP: "RECLAIMED ↑ — price has moved back above it; the level is becoming support again",
 }
-_RESISTANCE_STATUS_UR = {
-    HOLDING: "HOLDING — price ke upar chhat; yahan pohonch kar bikwali (rejection) aa sakti hai",
-    TESTING: "TESTING — price ABHI isi zone mein hai; breakout ya rejection ka intezar",
-    RETESTED_HELD: "HELD — haal mein test ho kar ruka, sellers abhi haavi hain",
-    BROKEN_UP: "BROKEN ↑ — breakout! buyers haavi; yeh level ab support ban sakta hai",
-    BROKEN_DOWN: "REJECTED ↓ — price is se wapas gir gaya; resistance mazboot",
+_RESISTANCE_STATUS_TEXT = {
+    HOLDING: "HOLDING — a ceiling above price; reaching it may trigger selling (rejection)",
+    TESTING: "TESTING — price is IN this zone right now; waiting for a breakout or rejection",
+    RETESTED_HELD: "HELD — recently retested and held, sellers are still in control here",
+    BROKEN_UP: "BROKEN ↑ — breakout! buyers in control; this level may now flip into support",
+    BROKEN_DOWN: "REJECTED ↓ — price fell back from here; resistance holding strong",
 }
 _EMA_META = {
-    "ema_20": ("EMA 20", "orange", "short-term rujhan (2-3 din ka mood)"),
-    "ema_50": ("EMA 50", "blue", "medium-term rujhan (hafton ka mood)"),
-    "ema_200": ("EMA 200", "purple", "long-term rujhan (bara trend)"),
+    "ema_20": ("EMA 20", "orange", "short-term trend (a few days' mood)"),
+    "ema_50": ("EMA 50", "blue", "medium-term trend (weeks' mood)"),
+    "ema_200": ("EMA 200", "purple", "long-term trend (the big picture)"),
 }
 _TRENDLINE_META = {
-    "uptrend": ("Upward trendline", "rising lows ko jorti hai — jab tak price is line ke UPAR "
-                "band hoti hai, buyers control mein hain. Is line ke NEECHE band hona "
-                "uptrend ke toot'ne ka signal hai."),
-    "downtrend": ("Downward trendline", "girte hue highs ko jorti hai — jab tak price is line "
-                  "ke NEECHE band hoti hai, sellers control mein hain. Is line ke UPAR "
-                  "band hona downtrend ke toot'ne ka signal hai."),
-    "channel_upper": ("Channel — upper edge", "uptrend ki upar wali parallel line — price "
-                      "aksar yahan se palat (reject) jati hai; is se upar nikalna "
-                      "strong breakout hai."),
-    "channel_lower": ("Channel — lower edge", "downtrend ki neeche wali parallel line — price "
-                      "aksar yahan se uchhalti (bounce) hai; is se neeche jaana "
-                      "strong breakdown hai."),
+    "uptrend": ("Upward trendline", "connects rising lows — as long as price closes ABOVE "
+                "this line, buyers are in control. A close BELOW it signals the "
+                "uptrend may be breaking."),
+    "downtrend": ("Downward trendline", "connects falling highs — as long as price closes "
+                  "BELOW this line, sellers are in control. A close ABOVE it signals the "
+                  "downtrend may be breaking."),
+    "channel_upper": ("Channel — upper edge", "the upper parallel line of an uptrend — price "
+                      "often reverses (rejects) here; a close above it is a "
+                      "strong breakout."),
+    "channel_lower": ("Channel — lower edge", "the lower parallel line of a downtrend — price "
+                      "often bounces here; a close below it is a "
+                      "strong breakdown."),
 }
 
 # One clause per status — the compact-row headline (Phase G4). The full `text`
@@ -166,7 +166,7 @@ GUIDE_LEGEND = (
 def _zone_guide_entry(zone: Zone, price: float, closes: list[float], scope: str) -> dict[str, Any]:
     is_support = zone.center <= price
     status = zone_status(closes, zone)
-    table = _SUPPORT_STATUS_UR if is_support else _RESISTANCE_STATUS_UR
+    table = _SUPPORT_STATUS_TEXT if is_support else _RESISTANCE_STATUS_TEXT
     short_table = _SUPPORT_SHORT if is_support else _RESISTANCE_SHORT
     dist = abs(price - zone.center) / price * 100
     kind = "support" if is_support else "resistance"
@@ -177,13 +177,12 @@ def _zone_guide_entry(zone: Zone, price: float, closes: list[float], scope: str)
         "kind": kind,
         "scope": scope,
         "color": "#3fb950" if is_support else "#f85149",
-        "title": f"{label} {_fmt(zone.center)} · {zone.touches} touches"
-                 + (" (all-time)" if scope == "macro" else ""),
+        "title": f"{label} {_fmt(zone.center)}",
         "short": short_table[status],
-        "text": f"{table[status]}. Price se {dist:.1f}% "
-                f"{'neeche' if is_support else 'upar'}. Jitne zyada touches, "
-                f"utna ahem level."
-                + (" Yeh poori history (jab se exchange data hai) se nikala gaya level hai."
+        "text": f"{table[status]}. {dist:.1f}% "
+                f"{'below' if is_support else 'above'} price. More touches "
+                f"means a more significant level."
+                + (" Derived from the full history (as far back as exchange data exists)."
                    if scope == "macro" else ""),
         "status": status,
     }
@@ -203,17 +202,29 @@ def chart_guide(
     paragraph problem was rendering the long form on every single row.
     ``macro_zones`` (Phase G2, all-time levels) get their own entries labelled
     distinctly from the current timeframe's local zones.
+
+    Support/resistance levels are capped to the top 3 most relevant to the
+    current price — closest first, ties broken by more touches then a
+    HOLDING status — and BROKEN levels are dropped outright (a level price
+    has already closed through isn't "current" support/resistance anymore).
+    Trend/momentum entries (EMA, trendlines, volume) are unaffected.
     """
     lookback = config["research"].get("story_lookback", 30)
     closes = [float(c) for c in df["close"].iloc[-lookback:]]
     price = closes[-1]
     guide: list[dict[str, str]] = []
 
-    for zone in sorted(ctx.zones, key=lambda z: abs(z.center - price)):
-        guide.append(_zone_guide_entry(zone, price, closes, "local"))
+    candidates: list[tuple[float, int, int, Zone, str]] = []
+    for zone, scope in [(z, "local") for z in ctx.zones] + [(z, "macro") for z in (macro_zones or [])]:
+        status = zone_status(closes, zone)
+        if status.startswith("BROKEN"):
+            continue
+        status_rank = 0 if status == HOLDING else 1
+        candidates.append((abs(price - zone.center), -zone.touches, status_rank, zone, scope))
 
-    for zone in sorted(macro_zones or [], key=lambda z: abs(z.center - price)):
-        guide.append(_zone_guide_entry(zone, price, closes, "macro"))
+    candidates.sort(key=lambda c: (c[0], c[1], c[2]))
+    for _, _, _, zone, scope in candidates[:3]:
+        guide.append(_zone_guide_entry(zone, price, closes, scope))
 
     for col, (name, color_name, meaning) in _EMA_META.items():
         if col not in df.columns or pd.isna(df[col].iloc[-1]):
@@ -226,13 +237,13 @@ def chart_guide(
             "color": {"orange": "#e3b341", "blue": "#58a6ff", "purple": "#bc8cff"}[color_name],
             "title": f"{name} ({color_name}) {_fmt(val)}",
             "short": "Bullish bias" if above else "Bearish bias",
-            "text": f"{meaning}. Price is ke {'UPAR — bullish jhukao' if above else 'NEECHE — bearish jhukao'}.",
+            "text": f"{meaning}. Price is {'ABOVE it — bullish tilt' if above else 'BELOW it — bearish tilt'}.",
             "status": "above" if above else "below",
         })
 
     for t in (trendlines or []):
         name, text = _TRENDLINE_META.get(t["kind"], (t["kind"], ""))
-        slope_dir = "upar ki taraf" if t["points"][1]["value"] >= t["points"][0]["value"] else "neeche ki taraf"
+        slope_dir = "sloping up" if t["points"][1]["value"] >= t["points"][0]["value"] else "sloping down"
         guide.append({
             "kind": t["kind"],
             "scope": "local",
@@ -247,10 +258,10 @@ def chart_guide(
         "kind": "volume",
         "scope": "local",
         "color": "#8b949e",
-        "title": "Volume bars (neeche)",
+        "title": "Volume bars (below)",
         "short": "Activity gauge",
-        "text": "Har candle ke saath kitna sauda hua. Lambi bar = zyada activity — "
-                "move par zyada yaqeen. Chhoti bars par hua move kamzor hota hai.",
+        "text": "How much was traded on each candle. A tall bar = high activity — "
+                "more conviction behind the move. A move on thin bars is weaker.",
         "status": "",
     })
     return guide

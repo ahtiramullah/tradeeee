@@ -24,6 +24,7 @@ from typing import Any, Optional
 import pandas as pd
 
 from .advisor.analyst import build_advisory
+from .advisor.news_digest import simplify_and_rank_news
 from .advisor.report import AdvisoryReport
 from .data.exchanges import build_chain, fetch_klines_chain, resolve_symbol_chain
 from .data.binance_client import interval_ms
@@ -63,6 +64,7 @@ class ResearchBundle:
     levels_story: list[str]
     guide: list[dict[str, Any]] = field(default_factory=list)
     guide_legend: str = ""
+    news: list[dict[str, Any]] = field(default_factory=list)
     kb_news: list[dict[str, Any]] = field(default_factory=list)
     data_sources: dict[str, Any] = field(default_factory=dict)
     market_context: dict[str, Any] = field(default_factory=dict)
@@ -81,6 +83,7 @@ class ResearchBundle:
             "levels_story": self.levels_story,
             "guide": self.guide,
             "guide_legend": self.guide_legend,
+            "news": self.news,
             "kb_news": self.kb_news,
             "data_sources": self.data_sources,
             "market_context": self.market_context,
@@ -406,6 +409,16 @@ def research(
     chart = chart_data(ind, ctx, config, macro_zones)
     guide = chart_guide(ind, ctx, config, trendlines=chart["trendlines"], macro_zones=macro_zones)
 
+    # Unified news list — the main/most relevant item first, each with a
+    # short Gemini-written line (falls back to raw order/text if unavailable).
+    if advisory and advisory.news:
+        raw_news = [{"headline": n.headline, "url": n.url, "sentiment": n.sentiment,
+                     "published": n.published, "impact": n.impact} for n in advisory.news]
+    else:
+        raw_news = [{"headline": n["text"][:140], "url": n["url"], "sentiment": "neutral",
+                     "published": n["published_at"], "impact": None} for n in kb_news]
+    news = simplify_and_rank_news(raw_news, config)
+
     data_sources: dict[str, Any] = {
         "candles": candles_source,
         **market_context_availability(mkt_ctx),
@@ -415,7 +428,7 @@ def research(
         symbol=symbol, base=base, timeframe=timeframe,
         snapshot=snap, advisory=advisory, advisory_error=advisory_error,
         coin=info, chart=chart, levels_story=story,
-        guide=guide, guide_legend=GUIDE_LEGEND, kb_news=kb_news,
+        guide=guide, guide_legend=GUIDE_LEGEND, news=news, kb_news=kb_news,
         data_sources=data_sources,
         market_context=market_context_to_dict(mkt_ctx),
         whale_activity=whale_ctx,
