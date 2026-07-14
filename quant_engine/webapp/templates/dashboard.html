@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Quant Engine{% endblock %}
+{% block head %}
+<script src="/static/lightweight-charts.standalone.production.js?v={{ static_v }}"></script>
+<script src="/static/chart.js?v={{ static_v }}" defer></script>
+<script src="/static/dashboard.js?v={{ static_v }}" defer></script>
+{% endblock %}
+{% block content %}
+
+<div class="toolbar">
+  <form method="get" action="/app" id="symbol-form" autocomplete="off">
+    <div class="symbol-search">
+      <input type="text" name="symbol" id="symbol-input" placeholder="Search coin — BTC, SOL…"
+             value="{{ symbol_input }}">
+      <div class="symbol-dropdown" id="symbol-dropdown"></div>
+    </div>
+    <button class="primary" type="submit">Go</button>
+  </form>
+  <span class="tf-switch" id="tf-switch">
+    {% for tf in timeframes %}
+    <button data-tf="{{ tf }}" class="{{ 'active' if tf == timeframe }}">{{ tf }}</button>
+    {% endfor %}
+  </span>
+  <span class="faint"><span class="live-dot" id="live-dot"></span>live</span>
+</div>
+
+{% if error %}<div class="flash-error">{{ error }}</div>{% endif %}
+
+{% if snapshot %}
+<div class="hero-verdict {{ engine_verdict.action.lower() if engine_verdict else 'wait' }}" id="hero-verdict">
+  {% if engine_verdict %}
+  <div class="hero-verdict-top">
+    <div class="hero-action">
+      <span>{{ {'BUY':'▲','SELL':'▼','WAIT':'■'}[engine_verdict.action] }}</span>
+      <span>{{ engine_verdict.action }}</span>
+    </div>
+    <div class="hero-conv">conviction <b id="hero-conv-pct">{{ engine_verdict.conviction_pct }}%</b>
+      <span class="faint">({{ engine_verdict.conviction_label }})</span></div>
+  </div>
+  <div class="hero-gauge"><div class="hero-gauge-fill {{ engine_verdict.action.lower() }}" id="hero-gauge-fill"
+       style="width:{{ engine_verdict.conviction_pct }}%"></div></div>
+  <div class="hero-caveat">⚠ {{ engine_verdict.caveat }}</div>
+  {% if engine_verdict.action != 'WAIT' %}
+  <div class="hero-plan">
+    <div class="hero-chip"><div class="label">Entry</div><div class="value">{{ engine_verdict.entry }}</div></div>
+    <div class="hero-chip"><div class="label">Stop</div><div class="value" style="color:var(--red)">{{ engine_verdict.stop }}</div></div>
+    <div class="hero-chip"><div class="label">Target</div><div class="value" style="color:var(--green)">{{ engine_verdict.target }}</div></div>
+  </div>
+  {% endif %}
+  <div class="hero-reason" id="hero-reason">{{ engine_verdict.summary }}</div>
+  {% if engine_verdict.risks %}
+  <details class="hero-risks"><summary>{{ engine_verdict.risks|length }} risk(s) to know about</summary>
+    <ul id="hero-risks-list">{% for r in engine_verdict.risks %}<li>{{ r }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  <div class="hero-footer" id="hero-footer">model: engine (deterministic) · {{ engine_verdict.disclaimer }}</div>
+  {% else %}
+  <div class="skeleton"><span class="spinner"></span>analyst poora jaiza le raha hai…</div>
+  {% endif %}
+</div>
+
+<div class="workspace">
+  <div class="main">
+    <div class="symbol-header">
+      <span class="price" id="stat-price">{{ "{:,.2f}".format(snapshot.price) }}</span>
+      <span class="name">{{ symbol }} · <span id="stat-change">24h —</span></span>
+      <span class="pill regime-pill" id="stat-regime">{{ snapshot.regime }}</span>
+    </div>
+
+    <div class="card">
+      <div id="chart"></div>
+      <div class="chart-legend">
+        <span style="color:#3fb950">━ support</span> ·
+        <span style="color:#f85149">━ resistance</span> ·
+        <span style="color:#e3b341">─ EMA20</span> ·
+        <span style="color:#58a6ff">─ EMA50</span> ·
+        <span style="color:#bc8cff">─ EMA200</span> ·
+        <span style="color:#3fb950">╱ uptrend</span> ·
+        <span style="color:#f85149">╲ downtrend</span> ·
+        thick solid = all-time major level · dashed = recent/channel ·
+        scroll/drag to see history · mouse wheel to zoom
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>Levels &amp; signals</h2>
+      <div id="lines-guide"><div class="skeleton"><span class="spinner"></span>loading…</div></div>
+    </div>
+  </div>
+
+  <div class="aside">
+    <div class="card">
+      <h2><span class="dot"></span>Market pulse</h2>
+      <div class="pulse-rows" id="market-pulse"><div class="skeleton"><span class="spinner"></span>loading…</div></div>
+    </div>
+    <div class="card">
+      <h2><span class="dot"></span>Hot news</h2>
+      <div id="news"><div class="skeleton"><span class="spinner"></span>loading…</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  window.DASH = {
+    symbol: {{ symbol | tojson }},
+    timeframe: {{ timeframe | tojson }},
+    base: {{ base | tojson }},
+    engineVerdict: {{ engine_verdict | tojson }},
+  };
+</script>
+{% endif %}
+
+{% endblock %}

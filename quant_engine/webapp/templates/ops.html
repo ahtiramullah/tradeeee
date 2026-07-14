@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Ops — Quant Engine{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="30">{% endblock %}
+{% block content %}
+
+<h2 class="muted" style="font-size:15px">Components
+  <span class="faint">· auto-refresh 30s · <a href="/api/health">/api/health</a></span></h2>
+<div class="stats">
+  {% for h in health %}
+  <div class="stat" style="min-width:220px">
+    <div class="label">
+      <span class="live-dot {{ 'on' if h.status == 'OK' }}"
+            style="{{ 'background:#f85149' if h.status == 'DOWN' else ('background:#e3b341' if h.status in ('DEGRADED','STALE') else '') }}"></span>
+      {{ h.component }} — {{ h.status }}
+    </div>
+    <div class="sub">last success: {{ h.last_success_at or "—" }}</div>
+    <div class="sub" style="white-space:pre-wrap">{% for k, v in h.metrics.items() %}{{ k }}: {{ v }}
+{% endfor %}</div>
+    {% if h.last_error_msg and h.status != 'OK' %}
+    <div class="sub" style="color:#f85149">{{ h.last_error_msg }}</div>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="muted">No health data yet — run <code>python scripts/healthcheck.py</code>.</p>
+  {% endfor %}
+</div>
+
+<h2 class="muted" style="font-size:15px;margin-top:24px">Latest snapshots</h2>
+<div class="stats">
+  {% for s in snapshots %}
+  <div class="stat" style="min-width:220px">
+    {% if s.error %}
+    <div class="sub" style="color:#f85149">{{ s.error }}</div>
+    {% else %}
+    <div class="label">{{ s.snapshot.symbol }} {{ s.snapshot.timeframe }}
+      {% if s.data_quality != 'ok' %}<span style="color:#e3b341">[degraded]</span>{% endif %}</div>
+    <div class="value" style="font-size:16px">{{ s.snapshot.price }}
+      <span class="sub">{{ s.snapshot.regime }}</span></div>
+    <div class="sub">bias {{ s.snapshot.bias }} · score {{ "%.2f"|format(s.snapshot.confluence_score) }}</div>
+    <div class="sub">S {{ s.snapshot.structure.nearest_support }} / R {{ s.snapshot.structure.nearest_resistance }}</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<h2 class="muted" style="font-size:15px;margin-top:24px">Alerts
+  <span class="faint">· channel-separated (Master Plan Phase 11) — a CRYPTO alert never appears in STOCKS, and vice versa</span></h2>
+<div class="stats">
+  <div class="stat" style="min-width:320px;flex:1">
+    <div class="label">Crypto alerts <span class="faint">(confluence, whale_instant)</span></div>
+    {% for a in crypto_alerts %}
+    <div class="sub" style="border-top:1px solid #21262d;padding-top:4px;margin-top:4px">
+      <b>{{ a.symbol }}</b> {{ a.kind }} — {{ a.title }}
+      <div class="faint">{{ a.fired_at }}</div>
+    </div>
+    {% else %}
+    <div class="sub faint">no crypto alerts yet</div>
+    {% endfor %}
+  </div>
+  <div class="stat" style="min-width:320px;flex:1">
+    <div class="label">Stock alerts <span class="faint">(news_pressure, upcoming_event, second_order)</span></div>
+    {% for a in stock_alerts %}
+    <div class="sub" style="border-top:1px solid #21262d;padding-top:4px;margin-top:4px">
+      <b>{{ a.symbol }}</b> {{ a.kind }} — {{ a.title }}
+      {% if a.payload.market_closed %}<span style="color:#e3b341">[market closed]</span>{% endif %}
+      <div class="faint">{{ a.fired_at }}</div>
+    </div>
+    {% else %}
+    <div class="sub faint">no stock alerts yet</div>
+    {% endfor %}
+  </div>
+</div>
+
+<h2 class="muted" style="font-size:15px;margin-top:24px">Recent log</h2>
+<div class="card"><pre style="margin:0;overflow-x:auto;font-size:12px;max-height:320px">{{ log_tail }}</pre></div>
+
+{% endblock %}

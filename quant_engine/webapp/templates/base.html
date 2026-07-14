@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Quant Engine{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% if user %}
+<nav>
+  <span class="brand">⚡ Quant Engine</span>
+  <a class="navlink {{ 'active' if active == 'dashboard' }}" href="/app">Dashboard</a>
+  <a class="navlink {{ 'active' if active == 'research' }}" href="/research">Research</a>
+  <a class="navlink {{ 'active' if active == 'ops' }}" href="/ops">Ops</a>
+  <span class="spacer"></span>
+  <span class="user">{{ user.email }}</span>
+  <form method="post" action="/logout" style="margin:0">
+    <button class="linkish" type="submit">logout</button>
+  </form>
+</nav>
+{% endif %}
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

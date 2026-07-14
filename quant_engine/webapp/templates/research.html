@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Research — Quant Engine{% endblock %}
+{% block head %}
+<script src="/static/lightweight-charts.standalone.production.js?v={{ static_v }}"></script>
+<script src="/static/chart.js?v={{ static_v }}" defer></script>
+<script src="/static/research.js?v={{ static_v }}" defer></script>
+{% endblock %}
+{% block content %}
+
+<div class="toolbar">
+  <form method="get" action="/research" id="symbol-form" autocomplete="off">
+    <div class="symbol-search">
+      <input type="text" name="symbol" id="symbol-input" placeholder="BTC, ETH, SOL…"
+             value="{{ symbol_input }}" autofocus>
+      <div class="symbol-dropdown" id="symbol-dropdown"></div>
+    </div>
+    <input type="hidden" name="timeframe" id="timeframe-hidden" value="{{ timeframe }}">
+    <span class="tf-switch" id="tf-switch-preselect">
+      {% for tf in timeframes %}
+      <button type="button" data-tf="{{ tf }}"
+        class="{{ 'active' if tf == timeframe }}"
+        onclick="document.getElementById('timeframe-hidden').value=this.dataset.tf;
+                 this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+                 this.classList.add('active');">{{ tf }}</button>
+      {% endfor %}
+    </span>
+    <label class="faint" style="align-self:center">
+      <input type="checkbox" name="dry_run" value="true" {{ 'checked' if dry_run }}> offline
+    </label>
+    <button class="primary" type="submit">Research</button>
+  </form>
+</div>
+<p class="faint">Decision-support only — trade ka faisla aap ka hai.</p>
+
+<div id="results">
+  {% if symbol %}
+  <div class="card"><div class="skeleton">
+    <span class="spinner"></span><span id="progress">data la raha hai…</span>
+  </div></div>
+  {% endif %}
+</div>
+
+{% if symbol %}
+<script>
+  window.RESEARCH = {
+    symbol: {{ symbol | tojson }},
+    timeframe: {{ timeframe | tojson }},
+    timeframes: {{ timeframes | tojson }},
+    dry_run: {{ 'true' if dry_run else 'false' }},
+  };
+</script>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,345 @@
+# Crypto Quant Signal Engine — single source of truth for all parameters.
+# Every magic number in the codebase must live here (CLAUDE.md section 9).
+
+# ---------------------------------------------------------------------------
+# Universe
+# ---------------------------------------------------------------------------
+symbols:
+  - BTCUSDT
+  - ETHUSDT
+
+timeframes:
+  - "1d"
+  - "4h"
+  - "1h"
+  - "15m"
+
+# ---------------------------------------------------------------------------
+# Web dashboard (Phase G) — chart timeframe range shown to the user. Kept
+# separate from the `timeframes` list above on purpose: that list drives
+# fetch_history/healthcheck/backtest over the *core* watchlist, and adding
+# 1m/5m there would make healthcheck pick a huge 1-minute series as the
+# "primary" (most rows) and slow every check down. The on-demand chart/
+# research pipeline (research.py::ensure_klines/chart_only) already fetches
+# whatever timeframe is requested regardless of this list.
+# ---------------------------------------------------------------------------
+webapp:
+  chart_timeframes: ["1m", "5m", "15m", "1h", "4h", "1d", "1w"]
+  symbol_list_cache_hours: 24     # coin search dropdown — tradable list rarely changes
+
+# ---------------------------------------------------------------------------
+# Data layer
+# ---------------------------------------------------------------------------
+data:
+  base_url: "https://api.binance.com"
+  klines_path: "/api/v3/klines"
+  page_limit: 1000            # max klines per REST request (Binance hard cap)
+  request_timeout_s: 20
+  max_retries: 5
+  backoff_base_s: 0.5         # exponential backoff base for rate-limit / 5xx
+  min_request_interval_s: 0.15  # client-side throttle between requests
+  db_path: "data/quant_engine.sqlite"
+  gap_warn_ratio: 0.01        # > 1% missing candles over window -> DEGRADED
+  # Price-source failover chain (Phase E1) — priority order, first that works
+  # wins. Bybit uses the same BTCUSDT-style symbols as Binance (no mapping
+  # needed) and is free/keyless, so an unreachable/geo-blocked Binance or an
+  # unlisted coin no longer stalls the whole pipeline.
+  exchanges:
+    - name: binance
+    - name: bybit
+
+# ---------------------------------------------------------------------------
+# Indicators (CLAUDE.md 5.2)
+# ---------------------------------------------------------------------------
+indicators:
+  rsi_length: 14
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
+  macd_cross_lookback: 3      # a "cross" counts if it occurred within N candles
+  ema_periods: [20, 50, 200]
+  bbands_length: 20
+  bbands_std: 2.0
+  atr_length: 14
+  volume_ma_length: 20
+  rsi_bull_zone: [45, 65]     # momentum score: RSI in-zone for a long
+  rsi_bear_zone: [35, 55]
+
+# ---------------------------------------------------------------------------
+# Structure (CLAUDE.md 5.3)
+# ---------------------------------------------------------------------------
+structure:
+  swing_fractal_n: 3          # highs/lows on each side to confirm a swing
+  zone_width_atr: 0.5         # cluster swings within this * ATR into a zone
+  max_zones: 6                # keep top-K zones by strength (touch count)
+  level_proximity_atr: 0.5    # pattern counts only within this * ATR of a zone
+  pin_bar_wick_body_ratio: 2.0
+  doji_body_atr_ratio: 0.1    # body <= this * ATR is a doji
+  atr_length: 14              # ATR used for structural distances
+  # Macro (all-time) support/resistance (Phase G2) — computed once from full
+  # daily history, overlaid on every chart timeframe (major levels don't
+  # depend on which timeframe you're currently looking at).
+  macro_timeframe: "1d"
+  macro_max_zones: 10          # more slots than the live view — years of history
+
+# ---------------------------------------------------------------------------
+# Regime (CLAUDE.md 5.4)
+# ---------------------------------------------------------------------------
+regime:
+  adx_length: 14
+  adx_trend_threshold: 25
+  atr_percentile_lookback: 100
+  high_vol_percentile: 90
+
+# ---------------------------------------------------------------------------
+# Scoring (CLAUDE.md 5.5)  — weights must sum to 1.0
+# ---------------------------------------------------------------------------
+scoring:
+  weights:
+    structure: 0.40
+    trend: 0.25
+    momentum: 0.20
+    volume: 0.15
+  high_vol_penalty: 0.7       # multiply final score when regime == HIGH_VOL
+  bias_long_threshold: 0.60   # confluence_score >= -> LONG (given long candidate)
+  bias_short_threshold: 0.60  # confluence_score >= -> SHORT (given short candidate)
+  # Sub-component tunables. All strategy knobs live here so the model stays
+  # transparent and adjustable (CLAUDE.md 9, 10). None are claimed optimal.
+  component_params:
+    structure_proximity_atr: 1.5  # price within this*ATR of the favorable level = full proximity
+    structure_prox_weight: 0.5    # structure = prox_weight*proximity + pattern_weight*pattern
+    structure_pattern_weight: 0.5
+    pattern_full: 1.0             # directional pattern at favorable level
+    pattern_neutral: 0.5          # neutral pattern (doji) at favorable level
+    momentum_rsi_weight: 0.5      # momentum = rsi_weight*rsi + macd_weight*macd
+    momentum_macd_weight: 0.5
+    volume_full_ratio: 1.5        # volume_vs_ma >= this -> full volume score
+    volume_min_ratio: 0.8         # volume_vs_ma <= this -> zero volume score
+    ranging_long_pos: 0.35        # in RANGING, position_in_range <= this -> long candidate
+    ranging_short_pos: 0.65       # in RANGING, position_in_range >= this -> short candidate
+
+# ---------------------------------------------------------------------------
+# Backtest (CLAUDE.md 5.6)
+# ---------------------------------------------------------------------------
+backtest:
+  entry_score_threshold: 0.70
+  max_hold_candles: 48
+  fee_pct_per_side: 0.001     # 0.1% per side
+  slippage_pct: 0.0005        # 0.05%
+  initial_equity: 10000.0
+  walk_forward:
+    train_months: 6
+    test_months: 2
+    roll_months: 2
+
+# ---------------------------------------------------------------------------
+# Observability (CLAUDE.md section 8)
+# ---------------------------------------------------------------------------
+observability:
+  log_dir: "logs"
+  log_file: "logs/engine.jsonl"
+  log_rotation_mb: 10
+  console_level: "INFO"
+  dashboard_host: "127.0.0.1"
+  dashboard_port: 8300
+  stale_multiplier: 2         # data STALE if newest candle age > N * timeframe
+  healthcheck_backtest_days: 60  # cap the healthcheck's backtest window so the
+                                 # self-check loop stays fast as history grows;
+                                 # scripts/run_backtest.py is unaffected (full history)
+
+# ---------------------------------------------------------------------------
+# Advisor (Phase B) — the LLM analyst layer.
+# This is decision-support only. Nothing here is a guarantee of profit, and
+# conviction_pct is evidence strength, NOT a probability the trade wins.
+# ---------------------------------------------------------------------------
+advisor:
+  # Provider chain — priority order, first that works wins. Anthropic is tried
+  # first; if its key/credits/quota are unavailable the advisor automatically
+  # falls back to Gemini (free key: aistudio.google.com/apikey).
+  providers:
+    - name: anthropic
+      model: "claude-sonnet-5"        # deep per-coin advisory
+      scan_model: "claude-haiku-4-5"  # cheap watchlist scanning
+    - name: gemini
+      # Free tier covers Flash only; switch model to "gemini-2.5-pro" if you
+      # enable billing on the Google AI Studio key.
+      model: "gemini-2.5-flash"
+      scan_model: "gemini-2.5-flash"
+  max_tokens: 4000
+  # Live news via Claude's web_search server tool — clean, text-only, coin-specific.
+  news:
+    enable_web_search: true
+    max_searches: 4
+    # Reputable crypto TEXT-news outlets only. Video/audio/aggregator-media excluded
+    # by construction (these domains publish written articles), and the analyst is
+    # instructed to drop any non-article or off-coin result.
+    allowed_domains:
+      - "coindesk.com"
+      - "cointelegraph.com"
+      - "theblock.co"
+      - "decrypt.co"
+      - "bloomberg.com"
+      - "reuters.com"
+  confidence:
+    # conviction = 100 * (w_confluence*confluence_score + w_llm*llm_conviction)
+    weight_confluence: 0.6      # anchor to the deterministic engine score
+    weight_llm: 0.4             # the analyst's own read
+    alert_threshold: 70         # watchlist popup fires at/above this conviction
+  disclaimer: >-
+    Decision-support only, not financial advice. You decide and place the trade.
+    Conviction is evidence strength, not a probability the trade wins. Markets can
+    move against any setup; never risk more than you can afford to lose.
+
+# ---------------------------------------------------------------------------
+# Knowledge base (Phase B2) — vector DB of clean, coin-specific text news (RAG).
+# ---------------------------------------------------------------------------
+knowledge:
+  db_path: "data/knowledge.lancedb"
+  table: "news"
+  embeddings:
+    provider: "local"             # "local" (sentence-transformers) | "voyage"
+    local_model: "BAAI/bge-small-en-v1.5"
+    voyage_model: "voyage-3"
+  retrieval:
+    top_k: 6
+  ingest:
+    kind: "news"                  # text news only — never video/audio/media
+    per_symbol_limit: 40
+    chunk_chars: 1200
+    # Reputable crypto TEXT-article RSS feeds (no video/audio/podcast feeds).
+    feeds:
+      - "https://www.coindesk.com/arc/outboundfeeds/rss/"
+      - "https://cointelegraph.com/rss"
+      - "https://decrypt.co/feed"
+      - "https://www.theblock.co/rss.xml"
+      - "https://bitcoinmagazine.com/feed"
+      - "https://cryptoslate.com/feed/"
+      - "https://thedefiant.io/api/feed"
+  # Base asset -> human name, used to match articles to a coin.
+  coin_names:
+    BTC: Bitcoin
+    ETH: Ethereum
+    SOL: Solana
+    BNB: BNB
+    XRP: XRP
+    ADA: Cardano
+    DOGE: Dogecoin
+    AVAX: Avalanche
+    LINK: Chainlink
+    MATIC: Polygon
+    DOT: Polkadot
+    LTC: Litecoin
+    TRX: Tron
+    SHIB: "Shiba Inu"
+    UNI: Uniswap
+    ATOM: Cosmos
+    XLM: Stellar
+    NEAR: "NEAR Protocol"
+    APT: Aptos
+    ARB: Arbitrum
+    OP: Optimism
+    FIL: Filecoin
+    INJ: Injective
+    SUI: Sui
+    TON: Toncoin
+    PEPE: Pepe
+    RNDR: Render
+    TIA: Celestia
+    SEI: Sei
+    AAVE: Aave
+
+# ---------------------------------------------------------------------------
+# Research (Phase C) — on-demand any-coin research pipeline + research page.
+# ---------------------------------------------------------------------------
+research:
+  quote_asset: "USDT"             # BTC -> BTCUSDT
+  auto_fetch_days: 90             # klines pulled on demand for a new coin
+  chart_candles: 2000             # history sent to the chart (scroll back to see it)
+  story_lookback: 30              # closes examined for zone HOLDING/BROKEN status
+  trendline_lookback: 80          # candles searched for swing highs/lows to fit trendlines
+  # As far back as any exchange actually has data (Binance/Bybit both launched
+  # ~2017) — used only for the macro S/R fetch, never for the live/local view.
+  full_history_start: "2017-01-01T00:00:00Z"
+  macro_cache_hours: 12           # avoid recomputing swings over years of daily data too often
+  coingecko:
+    base_url: "https://api.coingecko.com/api/v3"
+    cache_seconds: 300
+    description_chars: 500
+
+# ---------------------------------------------------------------------------
+# Market context (Phase E2) — optional enrichment for the LLM analyst + UI.
+# Never touches the deterministic confluence score; every source degrades to
+# "unavailable" independently rather than blocking a request.
+# ---------------------------------------------------------------------------
+market:
+  fear_greed:
+    url: "https://api.alternative.me/fng/"
+    cache_seconds: 1800          # index itself only updates once a day
+  derivatives:
+    fapi_base_url: "https://fapi.binance.com"
+    cache_seconds: 300           # most small alts have no perpetual — that's normal
+
+# ---------------------------------------------------------------------------
+# Whale detection (Phase F) — exchange-side aggTrade prints, rolling pressure,
+# anomaly detection vs. a trailing baseline. Detection + logging + snapshot
+# enrichment only — no execution logic reads this yet.
+# ---------------------------------------------------------------------------
+whales:
+  enabled: true
+  symbols: []                      # empty -> falls back to top-level `symbols`
+  notional_threshold_usd:
+    default: 50000                 # alts
+    majors: 250000
+    majors_list: ["BTCUSDT", "ETHUSDT"]
+    overrides: {}                  # e.g. SOLUSDT: 100000 — highest priority
+  windows: ["15m", "1h", "4h"]     # rolling pressure / anomaly windows
+  anomaly:
+    multiplier: 3.0                # current window notional > multiplier * trailing mean
+    lookback_days: 7               # trailing baseline window
+  recent_events_limit: 5           # events surfaced in the LLM context / API
+  websocket:
+    base_url: "wss://stream.binance.com:9443"
+    reconnect_initial_backoff_s: 1.0
+    reconnect_max_backoff_s: 60.0
+    reconnect_backoff_multiplier: 2.0
+    heartbeat_interval_s: 60       # how often the daemon updates component_health
+  outcomes:
+    return_horizons_minutes: [15, 60, 240]   # forward-return calibration horizons
+  alerts:
+    instant_multiplier: 3.0   # single trade >= threshold * this -> whale_instant alert
+
+# ---------------------------------------------------------------------------
+# News intelligence track (Master Plan Phases 8-10) — quant_engine/news/.
+# Entirely separate from the crypto track's `symbols`/`timeframes` — universe
+# is defined in entity_map.yaml (bStocks + macro driver topics), not here.
+# Two-stage LLM analysis reuses advisor.providers' scan_model (triage) /
+# model (analysis) — no separate model config needed (see plan's rationale).
+# ---------------------------------------------------------------------------
+news:
+  poll_minutes: 15                # RSS poll cadence
+  per_feed_limit: 20               # max items kept per symbol/driver query
+  analysis_interval_minutes: 30
+  news_half_life_hours: 12         # news_pressure decay half-life
+  event_horizon_days: 5            # "upcoming_event" alert lookahead window
+  daily_llm_budget_usd: 1.0        # Stage-2 analysis skipped once exceeded (resets UTC midnight)
+  magnitude_weight: { LOW: 0.3, MEDIUM: 0.6, HIGH: 1.0 }
+  finnhub_api_key_env: "FINNHUB_API_KEY"   # optional — calendar degrades gracefully if unset
+
+# ---------------------------------------------------------------------------
+# Shared alert router (Master Plan Phase 11) — common/alerts/.
+# Channels are hard-separated: CRYPTO alerts (confluence, whale_instant) never
+# reach the STOCKS sinks/dashboard panel, and vice versa. `sinks` is an
+# ordered list of common/alerts/sinks.py::SINKS keys; "telegram" is listed but
+# inert until TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID_<CHANNEL> env vars are set.
+# ---------------------------------------------------------------------------
+alerts:
+  crypto:
+    sinks: ["console", "macos_popup", "telegram"]
+    cooldown_seconds: 900          # ~15 min; scan_watchlist/whale_instant share this
+    confluence_threshold: 70        # matches advisor.confidence.alert_threshold
+  stocks:
+    sinks: ["console", "telegram"]  # no macOS popup per-headline (too noisy)
+    cooldown_seconds: 14400          # 4 hours
+    news_pressure_threshold: 0.6
+    min_distinct_sources: 2
+    event_lead_hours: 24

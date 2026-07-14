@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quant_engine"
+version = "0.1.0"
+description = "Deterministic crypto quant signal engine (PoC, Phase A)"
+requires-python = ">=3.11"
+readme = "README.md"
+authors = [{ name = "Ahtiram" }]
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "pandas-ta>=0.4",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "loguru>=0.7",
+    "matplotlib>=3.8",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+# Phase B — AI advisor + knowledge base. anthropic is needed only for live
+# advisories (dry-run works without it); lancedb+fastembed power the vector DB.
+advisor = [
+    "anthropic>=0.40",
+    "google-genai>=1.0",
+    "lancedb>=0.13",
+    "fastembed>=0.4",
+    "python-dotenv>=1.0",
+]
+# Phase D — product web UI (auth + live dashboard + research pages).
+web = [
+    "jinja2>=3.1",
+    "bcrypt>=4.0",
+    "python-multipart>=0.0.9",
+    "itsdangerous>=2.1",
+]
+# Phase F — whale detection (Binance aggTrade WebSocket listener).
+whales = [
+    "websockets>=12.0",
+]
+
+[project.scripts]
+qe-fetch = "scripts.fetch_history:main"
+qe-snapshot = "scripts.run_snapshot:main"
+qe-backtest = "scripts.run_backtest:main"
+qe-health = "scripts.healthcheck:main"
+qe-advise = "scripts.advise:main"
+qe-ingest-news = "scripts.ingest_news:main"
+qe-scan = "scripts.scan_watchlist:main"
+qe-kb-stats = "scripts.kb_stats:main"
+qe-whale-detector = "scripts.run_whale_detector:main"
+qe-whale-backfill = "scripts.backfill_whale_outcomes:main"
+qe-news-poller = "scripts.run_news_poller:main"
+
+[tool.setuptools.packages.find]
+include = ["quant_engine*", "scripts*", "common*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    "ignore::DeprecationWarning:pandas_ta",
+    "ignore:.*copy_on_write.*:Warning",
+]

@@ -1,0 +1,70 @@
+# Symbol <-> news mapping for the bStocks news-intelligence track
+# (Master Plan §22.1). Single source of truth for what's tracked — adding a
+# bStock is a config change here, not a code change.
+#
+# Each symbol's `names` are used to build news-search queries; `drivers` link
+# it to macro topics tracked independently below. A driver's news applies to
+# EVERY symbol listing it (this is how second-order effects propagate — e.g.
+# an OPEC headline affects XOM directly, and would affect an airline symbol
+# via a shared `fuel_costs` driver if one were added).
+
+TSLA:
+  names: ["Tesla", "Tesla Inc", "Elon Musk Tesla"]
+  sector: auto_ev
+  drivers: [lithium_prices, chip_supply, fed_rates]
+
+NVDA:
+  names: ["Nvidia", "Nvidia Corp"]
+  sector: semiconductors
+  drivers: [chip_supply, fed_rates]
+
+AAPL:
+  names: ["Apple Inc", "Apple stock"]
+  sector: tech
+  drivers: [chip_supply, fed_rates]
+
+MSFT:
+  names: ["Microsoft Corp", "Microsoft stock"]
+  sector: tech
+  drivers: [fed_rates]
+
+GOOGL:
+  names: ["Alphabet Inc", "Google stock"]
+  sector: tech
+  drivers: [fed_rates]
+
+AMZN:
+  names: ["Amazon.com", "Amazon stock"]
+  sector: tech_retail
+  drivers: [fed_rates]
+
+META:
+  names: ["Meta Platforms", "Meta stock"]
+  sector: tech
+  drivers: [fed_rates]
+
+COIN:
+  names: ["Coinbase Global", "Coinbase stock"]
+  sector: crypto_finance
+  drivers: [fed_rates]
+
+MSTR:
+  names: ["MicroStrategy", "Strategy Inc bitcoin"]
+  sector: crypto_finance
+  drivers: [fed_rates]
+
+XOM:
+  names: ["Exxon", "ExxonMobil", "Exxon Mobil stock"]
+  sector: energy
+  drivers: [oil_prices]
+
+# Macro driver topics tracked independently of any single symbol.
+drivers:
+  oil_prices:
+    keywords: ["crude oil price", "OPEC production", "WTI Brent"]
+  fed_rates:
+    keywords: ["Federal Reserve interest rate", "FOMC decision", "Powell rate"]
+  lithium_prices:
+    keywords: ["lithium price", "battery metals"]
+  chip_supply:
+    keywords: ["semiconductor shortage", "chip supply chain", "TSMC production"]
